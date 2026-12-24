@@ -1,0 +1,28 @@
+# Render Blueprint: the bot as a Background Worker (runs all the time, no web port, no sleeping).
+# Render: New > Blueprint > pick this repository. It asks once for the three secret values below.
+# Background workers have no Free plan on Render; the smallest (0.5 CPU, 512 MB) is enough for this bot.
+# Run the bot in ONE place only: stop it on your PC (scripts\stop_bots.bat) and on Koyeb before this starts.
+services:
+  - type: worker
+    name: trade-bot
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    region: virginia              # closest to Alpaca and the US exchanges
+    # plan: left out = Render's default 0.5 CPU / 512 MB instance, the smallest paid one
+    numInstances: 1               # never more than one copy
+    autoDeployTrigger: commit     # redeploys when you push to main
+    envVars:
+      - key: ALPACA_API_KEY       # paper key, starts with PK
+        sync: false
+      - key: ALPACA_SECRET_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN   # from @BotFather; the bot must be an admin of the channel
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        value: "-1005961893636"
+      - key: TELEGRAM_LEVEL
+        value: INFO
+      - key: ADDON_MODE           # off / on / busy
+        value: "on"
+      - key: BOT_NAME
+        value: Render

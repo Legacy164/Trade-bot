@@ -301,6 +301,10 @@ class DailyEngine:
                         acct["equity"], 100 * C.DAILY_MAX_DRAWDOWN_HALT, self.state_path)
         if s["qty"] > 0 and ex[-1]:
             log.info("%s %s EXIT signal on %s close %.2f", sym, strat, last, close)
+            if self._clash(sym, "sell", s["qty"]):
+                s["last_bar"] = last
+                self.save()
+                return
             oid = self.broker.submit(sym, "sell", s["qty"], leg["asset"])
             s["pending"] = {"id": oid, "side": "sell", "signal_date": last}
         elif s["qty"] == 0 and ent[-1]:
@@ -329,7 +333,9 @@ class DailyEngine:
                             "%s position trimmed from $%.0f to $%.0f (%s)", sym, value, max(room, 0.0), why)
                         value = max(room, 0.0)
                     qty = float(math.floor(value / close))
-                if qty > 0:
+                if qty > 0 and self._clash(sym, "buy", qty):
+                    pass
+                elif qty > 0:
                     log.info("%s %s%s ENTRY signal on %s close %.2f: buying %s (%.1f%% of equity, volatility scale %.2f)",
                              sym, strat, " add-on" if addon else "", last, close, qty,
                              100 * qty * close / acct["equity"], scale)
@@ -344,6 +350,31 @@ class DailyEngine:
         if leg["asset"] == "crypto":                              # market order: usually filled already
             time.sleep(0 if isinstance(self.broker, FakeDailyBroker) else 2)
             self.reconcile(leg)
+
+    def _clash(self, sym, side, qty):
+        """Checks Alpaca just before an order. True (and no order) when Alpaca already has an open order for the
+        symbol, or for a buy a position the bot does not know about, or for a sell less than the bot thinks it
+        holds: the sign of a second copy of this bot running on the same account (PC + cloud), or of a hand
+        trade. Sending anyway could double a position, or sell short."""
+        try:
+            k = sym.replace("/", "")
+            held = self.broker.positions().get(k, {}).get("qty", 0.0)
+            waiting = [o for o in self.broker.open_orders() if o["symbol"].replace("/", "") == k]
+        except Exception as e:
+            log.warning("%s: could not check Alpaca before the %s (%s); sending it anyway", sym, side, e)
+            return False
+        why = None
+        if waiting:
+            why = f"Alpaca already has an open {waiting[0]['side']} order for {sym}"
+        elif side == "buy" and held > 0:
+            why = f"Alpaca already holds {held:g} {sym} that this bot did not buy"
+        elif side == "sell" and held + 1e-9 < qty:
+            why = f"Alpaca holds {held:g} {sym}, less than the {qty:g} this bot would sell"
+        if why:
+            log.error("%s %s NOT sent: %s. Is the bot running in two places (PC and cloud)? Stop one of them. "
+                      "Delete the state file (or redeploy) to rebuild it from Alpaca.", sym, side, why)
+            return True
+        return False
 
     def sync_from_broker(self):
         """Rebuild the state from Alpaca when there is no saved state file (a fresh Koyeb deploy, a new folder).
@@ -606,6 +637,14 @@ def main():
     C.DATA_DIR = os.environ.get("BOT_DATA_DIR") or C.DATA_DIR
     os.chdir(C.ROOT)                        # STOP_DAILY lives in the project folder
     tg = setup_logging()
+    port = os.environ.get("PORT", "").strip()
+    if port:
+        import health
+        health.start(port)
+        log.info("answering on port %s (needed by a web service); a background worker needs no port", port)
+        if os.environ.get("RENDER"):
+            log.warning("running as a Render WEB service: on Render's Free plan it is paused after 15 minutes "
+                        "without web visits and then cannot trade. Use a Background Worker (render.yaml).")
     from alpaca_keys import get_keys
     k, s = get_keys()                       # asked once, then remembered
     try:
@@ -618,7 +657,7 @@ def main():
         # wrong keys, Alpaca down, no internet: say so plainly, then wait before the restart (Docker / Koyeb
         # restart the bot) so a lasting problem does not flood the log and Telegram
         log.error("could not start: %s. Check the Alpaca PAPER keys and https://status.alpaca.markets. "
-                  "Trying again in 5 minutes.", e)
+                  "Trying again in 5 minutes.", str(e).strip())
         if tg:
             tg.close()
         time.sleep(START_RETRY_SECONDS)
@@ -639,6 +678,8 @@ def main():
     last_beat = 0.0
     try:
         while True:
+            if port:
+                health.beat()
             if time.time() - last_beat > 1800:
                 try:
                     acct = broker.account()

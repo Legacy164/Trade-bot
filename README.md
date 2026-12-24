@@ -3,8 +3,9 @@
 Buys SPY and QQQ after short pullbacks (RSI(2)), plus an experimental add-on on 14 more stock ETFs. Paper
 trading only: the bot refuses live keys. Every log line can go to a Telegram channel.
 
-Run it in **one place only**: on Koyeb (the cloud, runs without your PC) **or** in Docker on your PC.
-Two copies would trade the same account twice.
+Run it in **one place only**: on Render or Koyeb (the cloud, runs without your PC) **or** in Docker on your PC.
+Two copies would trade the same account twice (the bot checks Alpaca before every order and refuses to send one
+another copy already sent, but that is only a safety net).
 
 ## Folder layout
 
@@ -14,6 +15,7 @@ tradebot/
 ├── .env.example         the list of settings, with explanations
 ├── Dockerfile           the bot's container (used by Koyeb and by Docker on your PC)
 ├── docker-compose.yml   running it in Docker on your PC
+├── render.yaml          Render Blueprint: the bot as a Background Worker
 ├── requirements.txt
 ├── src/                 the bot
 │   ├── daily_bot.py         main program (SPY/QQQ + add-on)
@@ -21,6 +23,7 @@ tradebot/
 │   ├── alpaca_keys.py       finds and checks the Alpaca keys (paper only)
 │   ├── telegram_log.py      sends log lines to Telegram
 │   ├── envfile.py           reads .env
+│   ├── health.py            "ok" page on $PORT, only for hosts that require a port (web services)
 │   ├── strategy/            RSI(2) / MACD rules, and the sweep strategy code
 │   └── sweep/               the old sweep bot (switched off since 12 Dec 2026, kept for reference)
 ├── scripts/             double-click tools for Windows
@@ -31,7 +34,7 @@ tradebot/
 │   └── addon_on.bat  addon_busy.bat  addon_off.bat         add-on switch (PC, when ADDON_MODE is empty)
 ├── tools/               put koyeb.exe here (Koyeb CLI)
 ├── data/                PC only: state, trade journal, logs (not uploaded)
-├── docs/                KOYEB.md, LOCAL.md, STRATEGY_NOTES.md
+├── docs/                RENDER.md, KOYEB.md, LOCAL.md, STRATEGY_NOTES.md
 └── tests/               python -m pytest
 ```
 
@@ -51,7 +54,8 @@ Strategy numbers are in `src/config.py`; change them only after re-testing.
 ## Quick start
 
 1. `scripts\make_env.bat`: fills in `.env` (Alpaca keys from your Windows variables, asks for the Telegram token).
-2. Then either **Koyeb**: see [docs/KOYEB.md](docs/KOYEB.md), or **PC**: see [docs/LOCAL.md](docs/LOCAL.md).
+2. Then one of: **Render** [docs/RENDER.md](docs/RENDER.md), **Koyeb** [docs/KOYEB.md](docs/KOYEB.md),
+   or **your PC** [docs/LOCAL.md](docs/LOCAL.md).
 
 ## Tests
 

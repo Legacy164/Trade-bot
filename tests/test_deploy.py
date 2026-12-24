@@ -193,3 +193,67 @@ def test_start_failure_is_logged_plainly_and_waits(tmp_path, monkeypatch):
         C.DATA_DIR = old_dir
     assert slept == [db.START_RETRY_SECONDS]
     assert "could not start" in "\n".join(sent) and "unauthorized" in "\n".join(sent)
+
+
+def _held_leg_engine(tmp_path, qty=10):
+    b = db.FakeDailyBroker(cash=50_000)
+    eng = db.DailyEngine(b, data_dir=str(tmp_path))
+    if qty:
+        b.submit("SPY", "buy", qty, "stock")
+        b.on_open("SPY", "2026-12-21", 700.0)
+        eng.st["legs"]["SPY"].update(qty=float(qty), entry_price=700.0, entry_date="2026-12-21")
+    return b, eng
+
+
+def test_no_sell_when_alpaca_holds_less_than_the_bot_thinks(tmp_path, caplog):
+    b, eng = _held_leg_engine(tmp_path)
+    b.pos["SPY"] = 0.0                                           # sold elsewhere (another copy of the bot)
+    assert eng._clash("SPY", "sell", 10)
+    assert "NOT sent" in caplog.text and "two places" in caplog.text
+    b.pos["SPY"] = 10.0
+    assert not eng._clash("SPY", "sell", 10)
+
+
+def test_no_buy_when_alpaca_already_has_an_order_or_position(tmp_path):
+    b, eng = _held_leg_engine(tmp_path, qty=0)
+    assert not eng._clash("QQQ", "buy", 5)
+    b.submit("QQQ", "buy", 5, "stock")                           # another copy already sent it
+    assert eng._clash("QQQ", "buy", 5)
+    b.on_open("QQQ", "2026-12-22", 600.0)
+    assert eng._clash("QQQ", "buy", 5)                           # now a position the bot did not buy
+
+
+def test_process_skips_the_order_on_a_clash_but_marks_the_bar_done(tmp_path, caplog):
+    import numpy as np
+    b, eng = _held_leg_engine(tmp_path)
+    b.pos["SPY"] = 0.0
+    idx = pd.bdate_range("2025-01-01", periods=260)
+    up = pd.DataFrame({"close": np.linspace(500, 760, 260)}, index=idx)     # RSI(2) high: exit signal
+    up["open"] = up["high"] = up["low"] = up["close"]
+    spy = next(x for x in C.DAILY_LEGS if x["symbol"] == "SPY")
+    n = len(b.orders)
+    eng.process(spy, up)
+    assert "EXIT signal" in caplog.text and "sell NOT sent" in caplog.text
+    assert len(b.orders) == n and eng.st["legs"]["SPY"]["pending"] is None
+    assert eng.st["legs"]["SPY"]["last_bar"] == str(idx[-1].date())
+
+
+def test_health_page_answers_without_private_data():
+    import socket
+    import urllib.request
+    import health
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    srv = health.start(port)
+    try:
+        body = urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5).read().decode()
+        assert body.startswith("ok") and "starting" in body
+        health.beat()
+        body = urllib.request.urlopen(f"http://127.0.0.1:{port}/anything", timeout=5).read().decode()
+        assert "last check" in body and "$" not in body
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/", method="HEAD")
+        assert urllib.request.urlopen(req, timeout=5).status == 200
+    finally:
+        srv.shutdown()

@@ -46,6 +46,11 @@ JFIELDS = ["symbol", "strategy", "entry_date", "entry_price", "exit_date", "exit
            "pnl_usd", "note", "group"]
 
 
+def ev(name, **data):
+    """Tags a log line as an event, so Telegram shows it as a card (telegram_log / tg_cards)."""
+    return {"event": name, "data": data}
+
+
 def _hm(s):
     h, m = s.split(":")
     return int(h) * 60 + int(m)
@@ -228,6 +233,12 @@ class DailyEngine:
             extra = "add-on off" + (f", still holding {', '.join(held)} until their exit" if held else "")
         return ", ".join(one(leg) for leg in active_legs()) + " | " + extra
 
+    def status_data(self, equity):
+        held = [leg["symbol"] for leg in addon_legs(self.data_dir) if self.st["legs"][leg["symbol"]]["qty"] > 0]
+        addon = ("ON" + (" (busy)" if addon_busy(self.data_dir) else "")) if self.addon_on() else "off"
+        return {"equity": equity, "addon": f"{addon}, {len(held)} open", "addon_open": held,
+                "legs": [(leg["symbol"], self.st["legs"][leg["symbol"]]["qty"] > 0) for leg in active_legs()]}
+
     def save(self):
         tmp = self.state_path + ".tmp"
         json.dump(self.st, open(tmp, "w"), indent=1)
@@ -252,11 +263,23 @@ class DailyEngine:
         if o["status"] == "filled":
             if p["side"] == "buy":
                 s.update(qty=o["filled_qty"], entry_price=o["filled_avg_price"], entry_date=o["filled_date"])
-                log.info("%s bought %.6f @ %.2f", sym, s["qty"], s["entry_price"])
+                log.info("%s bought %.6f @ %.2f", sym, s["qty"], s["entry_price"],
+                         extra=ev("fill", side="buy", symbol=sym, qty=s["qty"], price=s["entry_price"],
+                                  date=s["entry_date"], group=leg.get("group", "core")))
             else:
                 self._journal(sym, leg["strategy"], s, o["filled_date"], o["filled_avg_price"],
                               group=leg.get("group", "core"))
-                log.info("%s sold %.6f @ %.2f (entry %.2f)", sym, s["qty"], o["filled_avg_price"], s["entry_price"])
+                px, ent = o["filled_avg_price"], s["entry_price"]
+                days = None
+                try:
+                    days = (pd.Timestamp(o["filled_date"]) - pd.Timestamp(s["entry_date"])).days
+                except Exception:
+                    pass
+                log.info("%s sold %.6f @ %.2f (entry %.2f)", sym, s["qty"], px, ent or 0.0,
+                         extra=ev("fill", side="sell", symbol=sym, qty=s["qty"], price=px, entry_price=ent,
+                                  pnl=None if not ent else (px - ent) * s["qty"],
+                                  ret=None if not ent else (px / ent - 1) * 100, days=days,
+                                  group=leg.get("group", "core")))
                 s.update(qty=0.0, entry_price=None, entry_date=None)
             s["pending"] = None
         elif o["status"] in ("canceled", "expired", "rejected"):
@@ -300,13 +323,16 @@ class DailyEngine:
             log.warning("equity %.2f is %.0f%% below its peak: no new positions until you reset 'halted' in %s",
                         acct["equity"], 100 * C.DAILY_MAX_DRAWDOWN_HALT, self.state_path)
         if s["qty"] > 0 and ex[-1]:
-            log.info("%s %s EXIT signal on %s close %.2f", sym, strat, last, close)
             if self._clash(sym, "sell", s["qty"]):
                 s["last_bar"] = last
                 self.save()
                 return
             oid = self.broker.submit(sym, "sell", s["qty"], leg["asset"])
             s["pending"] = {"id": oid, "side": "sell", "signal_date": last}
+            log.info("%s %s EXIT signal on %s close %.2f: selling %s", sym, strat, last, close, s["qty"],
+                     extra=ev("order", side="sell", symbol=sym, strategy=strat, qty=s["qty"], close=close,
+                              entry_price=s["entry_price"], signal_date=last, asset=leg["asset"],
+                              group=leg.get("group", "core")))
         elif s["qty"] == 0 and ent[-1]:
             if not leg.get("enabled", True):
                 log.info("%s %s entry signal on %s ignored: this leg is switched off", sym, strat, last)
@@ -336,11 +362,14 @@ class DailyEngine:
                 if qty > 0 and self._clash(sym, "buy", qty):
                     pass
                 elif qty > 0:
-                    log.info("%s %s%s ENTRY signal on %s close %.2f: buying %s (%.1f%% of equity, volatility scale %.2f)",
-                             sym, strat, " add-on" if addon else "", last, close, qty,
-                             100 * qty * close / acct["equity"], scale)
                     oid = self.broker.submit(sym, "buy", qty, leg["asset"])
                     s["pending"] = {"id": oid, "side": "buy", "signal_date": last, "value": qty * close}
+                    log.info("%s %s%s ENTRY signal on %s close %.2f: buying %s (%.1f%% of equity, volatility scale %.2f)",
+                             sym, strat, " add-on" if addon else "", last, close, qty,
+                             100 * qty * close / acct["equity"], scale,
+                             extra=ev("order", side="buy", symbol=sym, strategy=strat, qty=qty, close=close,
+                                      value=qty * close, pct=100 * qty * close / acct["equity"], scale=scale,
+                                      signal_date=last, asset=leg["asset"], group=leg.get("group", "core")))
                 elif addon:
                     log.info("%s add-on entry signal on %s skipped: no room left (total cap or buying power)", sym, last)
                 else:
@@ -413,10 +442,11 @@ class DailyEngine:
         eq = self.broker.account()["equity"]
         self.st["peak_equity"] = max(peak or 0.0, eq)
         self.save()
-        log.warning("no saved state: rebuilt from Alpaca. %s. Peak equity $%.2f.%s",
-                    "Open: " + "; ".join(found) if found else "No open positions or orders for the bot's symbols",
-                    self.st["peak_equity"],
-                    f" Not the bot's, left alone: {', '.join(others)}." if others else "")
+        log.info("no saved state: rebuilt from Alpaca. %s. Peak equity $%.2f.%s",
+                 "Open: " + "; ".join(found) if found else "No open positions or orders for the bot's symbols",
+                 self.st["peak_equity"],
+                 f" Not the bot's, left alone: {', '.join(others)}." if others else "",
+                 extra=ev("startup_part", rebuilt=True, open=found, others=others, peak=self.st["peak_equity"]))
 
     def cancel_pending(self):
         for sym, s in self.st["legs"].items():
@@ -437,7 +467,8 @@ class AlpacaDailyBroker:
         a = self.c.get_account()
         if not str(a.account_number).startswith("PA"):
             raise SystemExit(f"Account {a.account_number} does not look like a paper account. Stopping.")
-        log.info("connected to Alpaca PAPER account %s, equity $%s", a.account_number, a.equity)
+        log.info("connected to Alpaca PAPER account %s, equity $%s", a.account_number, a.equity,
+                 extra=ev("startup_part", account=str(a.account_number), equity=float(a.equity)))
 
     def account(self):
         a = self.c.get_account()
@@ -641,10 +672,12 @@ def main():
     if port:
         import health
         health.start(port)
-        log.info("answering on port %s (needed by a web service); a background worker needs no port", port)
+        log.info("answering on port %s (needed by a web service); a background worker needs no port", port,
+                 extra=ev("startup_part", port=port))
         if os.environ.get("RENDER"):
             log.warning("running as a Render WEB service: on Render's Free plan it is paused after 15 minutes "
-                        "without web visits and then cannot trade. Use a Background Worker (render.yaml).")
+                        "without web visits and then cannot trade. Use a Background Worker (render.yaml).",
+                        extra=ev("startup_part", render_web=True))
     from alpaca_keys import get_keys
     k, s = get_keys()                       # asked once, then remembered
     try:
@@ -662,9 +695,12 @@ def main():
             tg.close()
         time.sleep(START_RETRY_SECONDS)
         raise SystemExit(1)
+    host = os.environ.get("BOT_NAME") or "this computer"
+    legs_text = ", ".join(f"{x['strategy']} on {x['symbol']}" for x in active_legs())
     log.info("daily bot running on %s (%s): %s, %.0f%% of equity per position",
-             os.environ.get("BOT_NAME") or "this computer", "DRY RUN" if a.dry_run else "ALPACA PAPER",
-             ", ".join(f"{x['strategy']} on {x['symbol']}" for x in active_legs()), 100 * C.DAILY_ALLOC)
+             host, "DRY RUN" if a.dry_run else "ALPACA PAPER", legs_text, 100 * C.DAILY_ALLOC,
+             extra=ev("startup_part", host=host + (" · DRY RUN" if a.dry_run else ""), legs=legs_text,
+                      size=f"{100 * C.DAILY_ALLOC:.0f}% of equity per position (x volatility scale)"))
     addon_state = (eng.addon_on(), addon_busy(eng.data_dir))
 
     def addon_text():
@@ -673,7 +709,12 @@ def main():
             "ON" if eng.addon_on() else "OFF", ", BUSY mode" if a["busy"] else "", len(addon_legs(eng.data_dir)),
             a["rsi_level"], 100 * a["alloc"], 100 * a["max_total"]))
     log.info("experimental add-on is %s%s", addon_text(), "" if addon_state[0] else
-             "; switch it on with ADDON_MODE=on (or scripts\\addon_on.bat when ADDON_MODE is empty)")
+             "; switch it on with ADDON_MODE=on (or scripts\\addon_on.bat when ADDON_MODE is empty)",
+             extra=ev("started", addon=addon_text(),
+                      open=[f"{x['symbol']} {eng.st['legs'][x['symbol']]['qty']:g} @ "
+                            f"{eng.st['legs'][x['symbol']]['entry_price'] or 0:.2f}"
+                            for x in active_legs() + addon_legs(eng.data_dir)
+                            if eng.st["legs"][x["symbol"]]["qty"] > 0]))
     last_fetch = {}
     last_beat = 0.0
     try:
@@ -683,7 +724,8 @@ def main():
             if time.time() - last_beat > 1800:
                 try:
                     acct = broker.account()
-                    log.info("heartbeat: equity $%.2f | %s", acct["equity"], eng.status_line())
+                    log.info("heartbeat: equity $%.2f | %s", acct["equity"], eng.status_line(),
+                             extra=ev("heartbeat", **eng.status_data(acct["equity"])))
                 except Exception as e:
                     log.warning("heartbeat failed: %s", e)
                 last_beat = time.time()
@@ -698,7 +740,10 @@ def main():
                 addon_state = now_state
                 log.info("experimental add-on switched to %s%s", addon_text(),
                          ": entries start with the next daily check" if now_state[0]
-                         else ": no new add-on entries; open add-on positions are closed by their normal exit")
+                         else ": no new add-on entries; open add-on positions are closed by their normal exit",
+                         extra=ev("addon_switch", state="ON" if now_state[0] else "off",
+                                  text=addon_text() + (". Entries start with the next daily check." if now_state[0]
+                                       else ". No new add-on entries; open ones close by their normal exit.")))
             batch = []
             for leg in eng.legs_to_run():
                 sym = leg["symbol"]
@@ -722,7 +767,7 @@ def main():
                 eng.process_addon(batch)
             time.sleep(60)
     except KeyboardInterrupt:
-        log.info("stopped (Ctrl+C, docker stop or a new Koyeb deploy); state saved, positions kept")
+        log.info("stopped (Ctrl+C, docker stop or a new deploy); state saved, positions kept", extra=ev("stopped"))
     finally:
         eng.save()
         if tg:

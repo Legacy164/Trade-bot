@@ -22,6 +22,10 @@ services:
         value: "-1005961893636"
       - key: TELEGRAM_LEVEL
         value: INFO
+      - key: TELEGRAM_HEARTBEAT_HOURS   # 0 = every heartbeat (30 min), 6 = every 6 hours, off = none
+        value: "0"
+      - key: TELEGRAM_TZ
+        value: Asia/Kolkata
       - key: ADDON_MODE           # off / on / busy
         value: "on"
       - key: BOT_NAME

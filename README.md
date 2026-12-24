@@ -21,7 +21,8 @@ tradebot/
 │   ├── daily_bot.py         main program (SPY/QQQ + add-on)
 │   ├── config.py            strategy settings (the backtested numbers)
 │   ├── alpaca_keys.py       finds and checks the Alpaca keys (paper only)
-│   ├── telegram_log.py      sends log lines to Telegram
+│   ├── telegram_log.py      sends every log line and trade to Telegram (retries if Telegram is unreachable)
+│   ├── tg_cards.py          the Telegram card layouts (start, orders, fills, warnings, errors)
 │   ├── envfile.py           reads .env
 │   ├── health.py            "ok" page on $PORT, only for hosts that require a port (web services)
 │   ├── strategy/            RSI(2) / MACD rules, and the sweep strategy code
@@ -45,7 +46,9 @@ tradebot/
 | `ALPACA_API_KEY`, `ALPACA_SECRET_KEY` | Alpaca **paper** keys (PK...) |
 | `TELEGRAM_BOT_TOKEN` | bot token from @BotFather; the bot must be an admin of the channel |
 | `TELEGRAM_CHAT_ID` | `-1005961893636` |
-| `TELEGRAM_LEVEL` | `INFO` = every line, `WARNING` = only problems |
+| `TELEGRAM_LEVEL` | `INFO` = every log line and every trade; `WARNING` = trades, warnings and errors |
+| `TELEGRAM_HEARTBEAT_HOURS` | `0` = a "still running" card every 30 minutes, `6` = every 6 hours, `off` = none |
+| `TELEGRAM_TZ` | time zone of the times on the cards (default `Asia/Kolkata`) |
 | `ADDON_MODE` | `off` / `on` / `busy` (empty on the PC = use the addon_*.bat switches) |
 | `BOT_NAME` | shown in the first log line, so Telegram says where the bot runs |
 

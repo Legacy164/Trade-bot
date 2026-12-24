@@ -105,6 +105,8 @@ def startup(parts, when=None):
     p = parts
     rows = [("Where", p.get("host")), ("Account", mask_account(p.get("account")) + " · paper" if p.get("account") else None),
             ("Equity", money(p.get("equity")) if p.get("equity") is not None else None),
+            ("Mode", MODE_TEXT.get(p.get("mode"), p.get("mode"))),
+            ("Commands", f"on, {p['admins']} admin(s)" if p.get("admins") else ("off" if "admins" in p else None)),
             ("Strategy", p.get("legs")), ("Size", p.get("size")), ("Add-on", p.get("addon")),
             ("Web port", f"{p['port']} (answers \"ok\")" if p.get("port") else None)]
     lines = []
@@ -123,12 +125,26 @@ def startup(parts, when=None):
     return Card("🟢" if p.get("started") else "⏳", title, rows, lines, when=when, note=note)
 
 
+MODE_TEXT = {"running": "▶️ running", "paused": "⏸ paused (no new positions)",
+             "stopped": "⏹ stopped (no orders)"}
+
+
+def control(d, when=None):
+    icon = {"running": "▶️", "paused": "⏸", "stopped": "⏹"}.get(d.get("mode"), "⏯")
+    rows = [("Mode", MODE_TEXT.get(d.get("mode"), d.get("mode"))), ("Was", d.get("old")), ("By", d.get("who"))]
+    return Card(icon, f"Trading {str(d.get('mode', '')).upper()}", rows, [d.get("text", "")], when=when,
+                note=d.get("note") or None)
+
+
 def heartbeat(d, when=None):
     legs = " · ".join(f"{s} {'IN' if held else 'flat'}" for s, held in d.get("legs", []))
     addon = d.get("addon", "")
     if d.get("addon_open"):
         addon += f" · holding {', '.join(d['addon_open'])}"
-    return Card("💓", "Still running", [("Equity", money(d.get("equity"))), ("Positions", legs), ("Add-on", addon)],
+    rows = [("Equity", money(d.get("equity"))), ("Positions", legs), ("Add-on", addon)]
+    if d.get("mode") and d["mode"] != "running":
+        rows.insert(0, ("Mode", MODE_TEXT.get(d["mode"], d["mode"])))
+    return Card("💓", "Still running", rows,
                 when=when)
 
 

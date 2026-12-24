@@ -127,10 +127,11 @@ class DailyEngine:
             with open(self.journal_path, "w", newline="") as fh:
                 csv.writer(fh).writerow(JFIELDS)
         self._migrate_journal()
-        self.st = {"legs": {}, "peak_equity": None, "halted": False}
+        self.st = {"legs": {}, "peak_equity": None, "halted": False, "mode": "running"}
         self.fresh = not os.path.exists(self.state_path)          # no saved state: rebuilt from Alpaca in main()
         if not self.fresh:
             self.st = json.load(open(self.state_path))
+        self.st.setdefault("mode", "running")
         for leg in C.DAILY_LEGS + addon_legs(self.data_dir):
             self.st["legs"].setdefault(leg["symbol"], {"qty": 0.0, "entry_date": None, "entry_price": None,
                                                         "pending": None, "last_bar": None})
@@ -237,6 +238,7 @@ class DailyEngine:
         held = [leg["symbol"] for leg in addon_legs(self.data_dir) if self.st["legs"][leg["symbol"]]["qty"] > 0]
         addon = ("ON" + (" (busy)" if addon_busy(self.data_dir) else "")) if self.addon_on() else "off"
         return {"equity": equity, "addon": f"{addon}, {len(held)} open", "addon_open": held,
+                "mode": self.st.get("mode", "running"),
                 "legs": [(leg["symbol"], self.st["legs"][leg["symbol"]]["qty"] > 0) for leg in active_legs()]}
 
     def save(self):
@@ -338,6 +340,9 @@ class DailyEngine:
                 log.info("%s %s entry signal on %s ignored: this leg is switched off", sym, strat, last)
             elif self.st["halted"]:
                 log.warning("%s %s entry signal on %s ignored: drawdown halt", sym, strat, last)
+            elif self.st.get("mode", "running") != "running":
+                log.info("%s %s entry signal on %s ignored: trading is %s from Telegram", sym, strat, last,
+                         self.st["mode"])
             elif addon and not self.addon_on():
                 log.info("%s add-on entry signal on %s ignored: the add-on is switched off", sym, last)
             else:
@@ -447,6 +452,37 @@ class DailyEngine:
                  self.st["peak_equity"],
                  f" Not the bot's, left alone: {', '.join(others)}." if others else "",
                  extra=ev("startup_part", rebuilt=True, open=found, others=others, peak=self.st["peak_equity"]))
+
+    def set_mode(self, mode):
+        """running / paused / stopped. Stopping cancels the orders still waiting."""
+        old = self.st.get("mode", "running")
+        self.st["mode"] = mode
+        if mode == "stopped":
+            self.cancel_pending()
+        self.save()
+        return old
+
+    def status_text(self, equity):
+        """The /status reply (HTML)."""
+        import html as _h
+        mode = self.st.get("mode", "running")
+        icon = {"running": "▶️", "paused": "⏸", "stopped": "⏹"}.get(mode, "")
+        lines = [f"<b>{icon} Trading {mode.upper()}</b>", f"Equity: <b>${equity:,.2f}</b>"]
+        if self.st.get("halted"):
+            lines.append("🚨 Drawdown halt is ON (no new positions)")
+        held, waiting = [], []
+        for sym, s in self.st["legs"].items():
+            if s["qty"] > 0:
+                held.append(f"• {_h.escape(sym)}: {s['qty']:g} @ ${s['entry_price'] or 0:,.2f} since {s['entry_date']}")
+            if s["pending"]:
+                waiting.append(f"• {_h.escape(sym)}: {s['pending']['side']} order waiting")
+        lines.append("<b>Positions</b>\n" + ("\n".join(held) if held else "none"))
+        lines.append("<b>Orders waiting</b>\n" + ("\n".join(waiting) if waiting else "none"))
+        addon = ("ON" + (" (busy)" if addon_busy(self.data_dir) else "")) if self.addon_on() else "off"
+        checked = ", ".join(f"{leg['symbol']} {self.st['legs'][leg['symbol']]['last_bar'] or '-'}"
+                            for leg in active_legs())
+        lines += [f"Add-on: {addon}", f"Last daily check: {checked}"]
+        return "\n\n".join(lines)
 
     def cancel_pending(self):
         for sym, s in self.st["legs"].items():
@@ -653,6 +689,47 @@ def setup_logging():
     return telegram_log.attach(log)
 
 
+HELP = ("<b>Bot commands</b> (admins only)\n"
+        "/status - equity, positions, waiting orders, mode\n"
+        "/pause - no new positions; open ones are still sold by their exit rule\n"
+        "/stop - no orders at all; waiting orders are cancelled; positions stay open\n"
+        "/start - resume normal trading\n"
+        "/id - your Telegram user id (anyone)")
+
+
+def handle_command(eng, broker, control, c):
+    """Carries out one admin command from Telegram (called by the main loop, never by the poller thread)."""
+    import tg_cards
+    cmd, who, chat = c["cmd"], c["who"], c["chat"]
+    if cmd == "help":
+        control.reply(chat, HELP)
+        return
+    if cmd == "status":
+        control.reply(chat, eng.status_text(broker.account()["equity"]))
+        return
+    target = {"pause": "paused", "stop": "stopped", "start": "running"}.get(cmd)
+    if target is None:
+        return
+    old = eng.st.get("mode", "running")
+    if cmd == "start" and old == "running":
+        control.reply(chat, "▶️ Already running.\n\n" + HELP)
+        return
+    if old == target:
+        control.reply(chat, f"Already {target}.")
+        return
+    eng.set_mode(target)
+    pin_error = control.save_mode(target, who, tg_cards.stamp())
+    what = {"paused": "No new positions. Open positions are still sold by their exit rule.",
+            "stopped": "No orders at all. Waiting orders were cancelled. Open positions stay in Alpaca.",
+            "running": "Trading normally again."}[target]
+    note = "" if pin_error is None else (f" Could not pin the mode in the channel ({pin_error}); if the bot "
+                                         f"restarts it may forget this. Give the bot the right to pin messages.")
+    log.warning("trading %s by %s from Telegram (was %s). %s%s", target.upper(), who, old, what, note,
+                extra=ev("control", mode=target, old=old, who=who, text=what, note=note.strip()))
+    icon = {"running": "▶️", "paused": "⏸", "stopped": "⏹"}[target]
+    control.reply(chat, f"{icon} <b>Trading {target.upper()}</b>\n{what}" + (f"\n\n⚠️{note}" if note else ""))
+
+
 def _stop_on_sigterm(*_):
     raise KeyboardInterrupt   # docker stop / restart -> same clean exit as Ctrl+C
 
@@ -695,6 +772,24 @@ def main():
             tg.close()
         time.sleep(START_RETRY_SECONDS)
         raise SystemExit(1)
+    control = None
+    admins = None
+    if tg and not a.dry_run:
+        import telegram_control
+        admins = telegram_control.parse_admins(os.environ.get("TELEGRAM_ADMINS", ""))
+        if admins:
+            control = telegram_control.Control(os.environ["TELEGRAM_BOT_TOKEN"].strip(), admins,
+                                               os.environ.get("TELEGRAM_CHAT_ID", "").strip())
+            if eng.fresh:                       # no state file (cloud deploy): the mode pinned in the channel
+                pinned = control.load_mode()
+                if pinned:
+                    eng.st["mode"] = pinned
+                    eng.save()
+            control.start()
+    mode = eng.st.get("mode", "running")
+    log.info("trading mode: %s; Telegram commands %s", mode,
+             f"on for {len(admins)} admin(s)" if control else "off (set TELEGRAM_ADMINS)",
+             extra=ev("startup_part", mode=mode, admins=len(admins) if control else 0))
     host = os.environ.get("BOT_NAME") or "this computer"
     legs_text = ", ".join(f"{x['strategy']} on {x['symbol']}" for x in active_legs())
     log.info("daily bot running on %s (%s): %s, %.0f%% of equity per position",
@@ -734,6 +829,13 @@ def main():
                 os.remove(STOP_FILE)
                 log.warning("STOP_DAILY file found: pending orders cancelled, positions kept. Exiting.")
                 break
+            if control:
+                for c in control.pending():
+                    try:
+                        handle_command(eng, broker, control, c)
+                    except Exception as e:
+                        log.error("Telegram command /%s failed: %s", c["cmd"], e, exc_info=True)
+                        control.reply(c["chat"], f"/{c['cmd']} failed: {e}")
             now = pd.Timestamp.now(tz="UTC")
             now_state = (eng.addon_on(), addon_busy(eng.data_dir))
             if now_state != addon_state:
@@ -745,7 +847,7 @@ def main():
                                   text=addon_text() + (". Entries start with the next daily check." if now_state[0]
                                        else ". No new add-on entries; open ones close by their normal exit.")))
             batch = []
-            for leg in eng.legs_to_run():
+            for leg in ([] if eng.st.get("mode") == "stopped" else eng.legs_to_run()):
                 sym = leg["symbol"]
                 is_stock = leg["asset"] == "stock"
                 if not (stock_window_open(now) if is_stock else crypto_window_open(now)):
@@ -765,11 +867,16 @@ def main():
                     log.error("%s: %s", sym, e, exc_info=True)
             if batch:
                 eng.process_addon(batch)
-            time.sleep(60)
+            for _ in range(60):                     # one pass a minute; Telegram commands answered within ~1 s
+                if control and not control.commands.empty():
+                    break
+                time.sleep(1)
     except KeyboardInterrupt:
         log.info("stopped (Ctrl+C, docker stop or a new deploy); state saved, positions kept", extra=ev("stopped"))
     finally:
         eng.save()
+        if control:
+            control.stop()
         if tg:
             tg.close()                      # send the last lines before the container stops
 

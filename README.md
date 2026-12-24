@@ -22,6 +22,7 @@ tradebot/
 │   ├── config.py            strategy settings (the backtested numbers)
 │   ├── alpaca_keys.py       finds and checks the Alpaca keys (paper only)
 │   ├── telegram_log.py      sends every log line and trade to Telegram (retries if Telegram is unreachable)
+│   ├── telegram_control.py  /start /pause /stop /status commands from Telegram (admins only)
 │   ├── tg_cards.py          the Telegram card layouts (start, orders, fills, warnings, errors)
 │   ├── envfile.py           reads .env
 │   ├── health.py            "ok" page on $PORT, only for hosts that require a port (web services)
@@ -46,6 +47,7 @@ tradebot/
 | `ALPACA_API_KEY`, `ALPACA_SECRET_KEY` | Alpaca **paper** keys (PK...) |
 | `TELEGRAM_BOT_TOKEN` | bot token from @BotFather; the bot must be an admin of the channel |
 | `TELEGRAM_CHAT_ID` | `-1005961893636` |
+| `TELEGRAM_ADMINS` | user ids allowed to control the bot from Telegram: `1124015097,1123135015` |
 | `TELEGRAM_LEVEL` | `INFO` = every log line and every trade; `WARNING` = trades, warnings and errors |
 | `TELEGRAM_HEARTBEAT_HOURS` | `0` = a "still running" card every 30 minutes, `6` = every 6 hours, `off` = none |
 | `TELEGRAM_TZ` | time zone of the times on the cards (default `Asia/Kolkata`) |
@@ -59,6 +61,23 @@ Strategy numbers are in `src/config.py`; change them only after re-testing.
 1. `scripts\make_env.bat`: fills in `.env` (Alpaca keys from your Windows variables, asks for the Telegram token).
 2. Then one of: **Render** [docs/RENDER.md](docs/RENDER.md), **Koyeb** [docs/KOYEB.md](docs/KOYEB.md),
    or **your PC** [docs/LOCAL.md](docs/LOCAL.md).
+
+## Controlling the bot from Telegram
+
+Open a private chat with the bot (or add it to a group) and send a command. Only the user ids in
+`TELEGRAM_ADMINS` can use them; anyone can send `/id` to see their own id.
+
+| Command | What happens |
+|---|---|
+| `/status` | equity, open positions, waiting orders, mode, add-on, last daily check |
+| `/pause` | no NEW positions; open positions are still sold by their exit rule |
+| `/stop` | no orders at all; waiting orders are cancelled; open positions stay in Alpaca |
+| `/start` | resume normal trading |
+
+Commands typed in the log channel are not used (Telegram does not say who posted them). The bot pins its mode in
+the log channel, so a pause or stop survives restarts and redeploys; give the bot the right to pin messages
+(channel admin with "Edit messages of others" / "Pin messages"). Every mode change also appears as a card in the
+channel.
 
 ## Tests
 

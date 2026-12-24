@@ -7,5 +7,5 @@ for p in (os.path.join(ROOT, "src", "sweep"), os.path.join(ROOT, "src")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-for k in ("ADDON_MODE", "BOT_DATA_DIR", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
+for k in ("ADDON_MODE", "BOT_DATA_DIR", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_ADMINS"):
     os.environ.pop(k, None)

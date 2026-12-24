@@ -44,5 +44,9 @@ Trade history is in Telegram and in the Alpaca dashboard.
 
 ## Settings
 
-Render dashboard > trade-bot > **Environment**: `ADDON_MODE` (off / on / busy), `TELEGRAM_LEVEL`
-(INFO / WARNING), `BOT_NAME`. Saving restarts the bot.
+Render dashboard > trade-bot > **Environment**: `TELEGRAM_ADMINS` (who may send /start /pause /stop),
+`ADDON_MODE` (off / on / busy), `TELEGRAM_LEVEL` (INFO / WARNING), `TELEGRAM_HEARTBEAT_HOURS`, `TELEGRAM_TZ`,
+`BOT_NAME`. Saving restarts the bot.
+
+If you keep the Web Service you already created (not the Blueprint), add this variable there by hand:
+`TELEGRAM_ADMINS` = `1124015097,1123135015`.

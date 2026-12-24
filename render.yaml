@@ -20,6 +20,8 @@ services:
         sync: false
       - key: TELEGRAM_CHAT_ID
         value: "-1005961893636"
+      - key: TELEGRAM_ADMINS     # Telegram user ids allowed to /start /pause /stop the bot
+        value: "1124015097,1123135015"
       - key: TELEGRAM_LEVEL
         value: INFO
       - key: TELEGRAM_HEARTBEAT_HOURS   # 0 = every heartbeat (30 min), 6 = every 6 hours, off = none

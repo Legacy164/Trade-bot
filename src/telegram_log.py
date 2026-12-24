@@ -11,6 +11,7 @@ Settings (.env on your PC; variables / secrets on Render or Koyeb):
 What is sent: EVERY line the bot logs, and every trade.
   * one "Bot started" card (account, equity, strategy, add-on, positions read from Alpaca)
   * a card for every order sent and every fill (sells with profit / loss)
+  * a card when an admin pauses, stops or restarts trading from Telegram (telegram_control.py)
   * warnings and errors as their own cards (error details collapsed)
   * every other log line (INFO and up), grouped a few seconds' worth to a card
   * a card that cannot be delivered (network down, Telegram busy) is kept and sent again later, in order
@@ -32,7 +33,6 @@ import tg_cards
 
 BATCH_SECONDS = 3.0
 MAX_CARD_LINES = 25
-ALWAYS_SENT = {"order", "fill", "startup_part", "started", "stopped", "addon_switch"}   # even with LEVEL=WARNING
 
 
 class TelegramHandler(logging.Handler):
@@ -126,6 +126,8 @@ class TelegramHandler(logging.Handler):
                     self.send(tg_cards.order(data, created))
                 elif event == "fill":
                     self.send(tg_cards.fill(data, created))
+                elif event == "control":
+                    self.send(tg_cards.control(data, created))
                 elif event == "addon_switch":
                     self.send(tg_cards.addon_switch(data, created))
                 elif event == "stopped":

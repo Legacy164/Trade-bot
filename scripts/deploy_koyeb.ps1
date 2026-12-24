@@ -89,7 +89,8 @@ try {
     if ($useTg) {
         $kargs += @("--env", "TELEGRAM_BOT_TOKEN={{secret.tradebot-telegram-token}}",
                    "--env", "TELEGRAM_CHAT_ID=$($vals['TELEGRAM_CHAT_ID'])",
-                   "--env", "TELEGRAM_LEVEL=$level")
+                   "--env", "TELEGRAM_LEVEL=$level",
+                   "--env", "TELEGRAM_ADMINS=$($vals['TELEGRAM_ADMINS'])")
     }
     $kargs += @("--wait", "--wait-timeout", "15m")
     Write-Host "Uploading and building on Koyeb. This takes a few minutes..."

@@ -66,6 +66,13 @@ def test_only_admins_commands_are_queued():
     assert any(str(STRANGER) in t for t in api.replies(88))
 
 
+def test_without_admins_the_bot_says_why():
+    api = FakeApi()
+    c = tc.Control("t", set(), "-100", call=api)
+    c.handle_update(msg("/start", chat=99))
+    assert not c.pending() and "TELEGRAM_ADMINS is not set" in api.replies(99)[0] and str(ADMIN) in api.replies(99)[0]
+
+
 def _engine(tmp_path):
     b = db.FakeDailyBroker(cash=50_000)
     return b, db.DailyEngine(b, data_dir=str(tmp_path))

@@ -777,19 +777,19 @@ def main():
     if tg and not a.dry_run:
         import telegram_control
         admins = telegram_control.parse_admins(os.environ.get("TELEGRAM_ADMINS", ""))
-        if admins:
-            control = telegram_control.Control(os.environ["TELEGRAM_BOT_TOKEN"].strip(), admins,
-                                               os.environ.get("TELEGRAM_CHAT_ID", "").strip())
-            if eng.fresh:                       # no state file (cloud deploy): the mode pinned in the channel
-                pinned = control.load_mode()
-                if pinned:
-                    eng.st["mode"] = pinned
-                    eng.save()
-            control.start()
+        # the bot always listens, so a command without TELEGRAM_ADMINS gets an answer saying why it is not used
+        control = telegram_control.Control(os.environ["TELEGRAM_BOT_TOKEN"].strip(), admins,
+                                           os.environ.get("TELEGRAM_CHAT_ID", "").strip())
+        if eng.fresh:                           # no state file (cloud deploy): the mode pinned in the channel
+            pinned = control.load_mode()
+            if pinned:
+                eng.st["mode"] = pinned
+                eng.save()
+        control.start()
     mode = eng.st.get("mode", "running")
     log.info("trading mode: %s; Telegram commands %s", mode,
-             f"on for {len(admins)} admin(s)" if control else "off (set TELEGRAM_ADMINS)",
-             extra=ev("startup_part", mode=mode, admins=len(admins) if control else 0))
+             f"on for {len(admins)} admin(s)" if admins else "off (set TELEGRAM_ADMINS)",
+             extra=ev("startup_part", mode=mode, admins=len(admins) if admins else 0))
     host = os.environ.get("BOT_NAME") or "this computer"
     legs_text = ", ".join(f"{x['strategy']} on {x['symbol']}" for x in active_legs())
     log.info("daily bot running on %s (%s): %s, %.0f%% of equity per position",

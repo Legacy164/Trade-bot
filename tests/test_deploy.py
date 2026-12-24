@@ -213,8 +213,11 @@ def test_telegram_failure_never_raises(capsys):
 def test_main_start_on_koyeb_rebuilds_state_and_logs_to_telegram(tmp_path, monkeypatch):
     """The whole start as on Koyeb: keys and settings from the environment, no state file, every log line sent
     to Telegram, clean stop on SIGTERM (simulated by KeyboardInterrupt from the loop's sleep)."""
+    import telegram_control
     cards = []
     monkeypatch.setattr(telegram_log.TelegramHandler, "_deliver", lambda self, card: cards.append(card))
+    monkeypatch.setattr(telegram_control.Control, "start", lambda self: None)      # no network in tests
+    monkeypatch.setattr(telegram_control.Control, "load_mode", lambda self: None)
     monkeypatch.setenv("ALPACA_API_KEY", "PKTEST")
     monkeypatch.setenv("ALPACA_SECRET_KEY", "x")
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")

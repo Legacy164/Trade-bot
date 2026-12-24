@@ -135,6 +135,11 @@ class Control:
         if time.time() - m.get("date", time.time()) > MAX_AGE:
             log.info("Telegram command /%s from %s ignored: sent while the bot was not running", cmd, uid)
             return
+        if not self.admins:
+            log.warning("Telegram command /%s from user %s not used: TELEGRAM_ADMINS is not set", cmd, uid)
+            self.reply(chat, "Commands are off: TELEGRAM_ADMINS is not set where the bot runs (Render > "
+                             f"Environment). Your Telegram user id is <code>{uid}</code>.")
+            return
         if uid not in self.admins:
             log.warning("Telegram command /%s refused: user %s (%s) is not in TELEGRAM_ADMINS", cmd, uid,
                         user.get("username") or user.get("first_name") or "?")

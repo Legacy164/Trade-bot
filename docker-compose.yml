@@ -1,0 +1,23 @@
+# The daily bot on your PC in Docker (scripts\start_bots.bat / stop_bots.bat / status_bots.bat).
+# Settings and keys come from the .env file next to this one.
+# IMPORTANT: run the bot in ONE place only - here OR on Koyeb, never both (they would trade the same account twice).
+#   start / update:  docker compose up -d --build
+#   status:          docker compose ps
+#   live log:        docker compose logs -f
+#   stop:            docker compose down
+name: sweepbot                     # same project name as the old folder, so this replaces the old container
+services:
+  daily-bot:
+    build: .
+    image: tradebot
+    container_name: daily-bot
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      BOT_DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data           # state, trades and logs stay on your PC
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}

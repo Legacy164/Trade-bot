@@ -1,0 +1,16 @@
+# Never sent into the image: credentials, local data, tools, docs and tests
+.env
+.env.*
+!.env.example
+data/
+scripts/
+tools/
+docs/
+tests/
+.git/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+STOP
+STOP_DAILY
+*.tgz

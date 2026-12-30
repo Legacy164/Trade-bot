@@ -137,6 +137,12 @@ def control(d, when=None):
 
 
 def heartbeat(d, when=None):
+    if "trades" in d:                                     # multi-strategy bot
+        rows = [("Equity", money(d.get("equity"))), ("Open trades", d["trades"]), ("In trades", f"{d['used']:.0f}% of the account"),
+                ("Holding", ", ".join(d["symbols"]) or "nothing")]
+        if d.get("mode") and d["mode"] != "running":
+            rows.insert(0, ("Mode", MODE_TEXT.get(d["mode"], d["mode"])))
+        return Card("💓", "Still running", rows, when=when)
     legs = " · ".join(f"{s} {'IN' if held else 'flat'}" for s, held in d.get("legs", []))
     addon = d.get("addon", "")
     if d.get("addon_open"):
@@ -176,6 +182,72 @@ def fill(d, when=None):
             ("Profit / loss", money(pnl, sign=True) + (f" ({pct(ret)})" if ret is not None else "")),
             ("Held", f"{d['days']} days" if d.get("days") is not None else None)]
     return Card("💰" if win else "🔻", f"Sold {d['symbol']} · {'profit' if win else 'loss'}", rows, when=when)
+
+
+# ---- multi-strategy bot
+def _held(a, b):
+    """'3 h' or '4 days' between two ISO times."""
+    try:
+        s = (datetime.fromisoformat(b.replace("Z", "+00:00")) - datetime.fromisoformat(a.replace("Z", "+00:00"))).total_seconds()
+    except Exception:
+        return None
+    return f"{s / 60:.0f} min" if s < 5400 else (f"{s / 3600:.0f} hours" if s < 129600 else f"{s / 86400:.0f} days")
+
+
+def trade_order(d, when=None):
+    opening = d["kind"] == "E"
+    icon = {"BUY": "🛒", "SHORT": "🩳", "SELL": "📤", "COVER": "📤"}[d["what"]]
+    rows = [("Strategy", d["strategy"]), ("Quantity", d["qty"]), ("Price about", money(d["price"]))]
+    if opening:
+        rows += [("Order value", money(d.get("value"))), ("Share of account", pct(d.get("pct"), sign=False))]
+        if d.get("stop"):
+            rows += [("Stop", money(d["stop"])), ("Target (half)", money(d["tp"]))]
+    elif d.get("entry"):
+        rows += [("Entry was", money(d["entry"])), ("Result about", pct(d["side"] * (d["price"] / d["entry"] - 1) * 100))]
+    note = "Fills at the next US open." if d.get("queued") else "Market order, fills right away."
+    if d["kind"] == "T":
+        note = "Half is sold at the target; the other half stays on its stop. " + note
+    return Card(icon, f"{d['what']} order sent · {d['symbol']}", rows, when=when, note=note)
+
+
+def trade_fill(d, when=None):
+    if d["opening"]:
+        return Card("✅", f"{'Bought' if d['side'] > 0 else 'Sold short'} {d['symbol']}",
+                    [("Strategy", d["strategy"]), ("Quantity", d["qty"]), ("Price", money(d["price"])),
+                     ("Value", money(d["qty"] * d["price"])), ("Stop", money(d["stop"]) if d.get("stop") else None),
+                     ("Target (half)", money(d["tp"]) if d.get("tp") else None)], when=when)
+    win = d["pnl"] >= 0
+    rows = [("Strategy", d["strategy"]), ("Quantity", d["qty"]), ("Entry → exit", f"{money(d['entry'])} → {money(d['price'])}"),
+            ("Profit / loss", f"{money(d['pnl'], sign=True)} ({pct(d['ret'])})")]
+    if d["final"] and abs(d["total"] - d["pnl"]) > 0.005:
+        rows.append(("Whole trade", f"{money(d['total'], sign=True)} ({pct(d['total_ret'])})"))
+    rows.append(("Held", _held(d.get("t_entry"), d.get("t_exit"))) if d["final"] else ("Still open", f"{d['left']} shares"))
+    return Card("💰" if win else "🔻", f"{'Closed' if d['final'] else 'Half closed'} {d['symbol']} · {'profit' if win else 'loss'}",
+                rows, when=when)
+
+
+def skipped(d, when=None):
+    what = "BUY" if d["side"] > 0 else "SHORT"
+    if d.get("watch"):
+        return Card("👀", f"Watch only · {d['symbol']} {what} signal", [("Price", money(d["close"]))], when=when,
+                    note="Followed on paper, no order.")
+    return Card("⏭", f"Signal not traded · {d['symbol']} {what}", [("Strategy", d["strategy"]), ("Price", money(d["close"])),
+                                                                  ("Why", d["why"])], when=when)
+
+
+def watched(d, when=None):
+    return Card("👀", f"Watch only · {d['symbol']} closed on paper", [("Entry → exit", f"{money(d['entry'])} → {money(d['price'])}"),
+                                                                     ("Result", pct(d["ret"]))], when=when)
+
+
+def report(d, when=None):
+    rows = [("Equity", money(d["equity"])),
+            ("Today", None if d.get("day") is None else f"{money(d['day'], sign=True)} ({pct(d['day_pct'])})"),
+            (f"Since {d['since']}", f"{money(d['total_usd'], sign=True)} ({pct(d['total'])})"),
+            ("SPY in that time", pct(d["spy"]) if d.get("spy") is not None else None),
+            ("Closed today", f"{d['closed']} trades, {d['won']} won" if d["closed"] else "none"), ("Open now", d["open"])]
+    lines = [f"{k}: {money(v, sign=True)}" for k, v in d["by"].items() if v]
+    return Card("📊", "Daily report", rows, lines, when=when)
 
 
 def addon_switch(d, when=None):

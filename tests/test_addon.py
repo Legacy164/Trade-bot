@@ -270,8 +270,7 @@ def test_main_loop_one_pass_with_the_addon_on(tmp_path, monkeypatch):
             return _flat()
 
     def fake_sleep(sec):
-        if sec >= 60:
-            raise KeyboardInterrupt                                 # stop after the first pass
+        raise KeyboardInterrupt                                     # the first wait: stop after one pass
 
     here = os.getcwd()
     monkeypatch.setattr(sys, "argv", ["daily_bot.py", "--dry-run"])

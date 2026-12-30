@@ -130,6 +130,8 @@ class TelegramHandler(logging.Handler):
                     self.send(tg_cards.control(data, created))
                 elif event == "addon_switch":
                     self.send(tg_cards.addon_switch(data, created))
+                elif event in ("trade_order", "trade_fill", "skipped", "watched", "report"):
+                    self.send(getattr(tg_cards, event)(data, created))
                 elif event == "stopped":
                     self.send(tg_cards.stopped(created))
         flush_plain()

@@ -28,7 +28,13 @@ services:
         value: "0"
       - key: TELEGRAM_TZ
         value: Asia/Kolkata
-      - key: ADDON_MODE           # off / on / busy
+      - key: BOT                  # multi = three strategies in one account, daily = the older daily bot
+        value: multi
+      - key: MAX_EXPOSURE_PCT     # all open trades together, % of the account; 100 = no borrowing
+        value: "100"
+      - key: PARK_CASH            # idle money in a T-bill-like ETF: on / off
+        value: "on"
+      - key: ADDON_MODE           # daily bot only: off / on / busy
         value: "on"
       - key: BOT_NAME
         value: Render

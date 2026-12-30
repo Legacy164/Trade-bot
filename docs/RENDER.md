@@ -28,15 +28,20 @@ See render.com/pricing for the current price.
 Without the Blueprint: New > **Background Worker** > the repository > Language **Docker**, and add the variables
 from `render.yaml` under Environment.
 
-## What to expect in the log / Telegram
+## The multi-strategy bot (default since 28 Dec 2026)
 
-```
-connected to Alpaca PAPER account PA..., equity $...
-no saved state: rebuilt from Alpaca. ...
-daily bot running on Render (ALPACA PAPER): RSI2 on SPY, RSI2 on QQQ, ...
-experimental add-on is ON ...
-heartbeat: equity $... | SPY flat ..., QQQ flat ... | add-on ON: 0 open      (every 30 minutes)
-```
+Nothing has to be added: `BOT` is `multi` unless you set it. Useful variables: `MAX_EXPOSURE_PCT` (100 = no borrowing),
+`PARK_CASH` (on / off), `CONTEST_START` and `CONTEST_EQUITY` (for the daily report). `BOT=daily` brings the older bot back.
+
+**It needs to be awake day and night**: it decides every hour while the US market is open, watches its stops itself, and decides the
+daily strategies in the evening (from 7:05 pm New York time). A sleeping free service misses trades. Use a Background Worker.
+
+For a contest use a **new Alpaca paper account**: put its two keys into `ALPACA_API_KEY` and `ALPACA_SECRET_KEY` here.
+
+## What to expect in Telegram
+
+A "Bot started" card, a "Still running" card every 30 minutes, a card for every order, fill and skipped signal, and a report 20
+minutes after the close. (The older daily bot shows its own cards.)
 
 Render's disk is not kept between deploys, so at every deploy or restart the bot rebuilds its open positions and
 waiting orders from Alpaca (see docs/KOYEB.md, "What happens to the bot's memory", which applies here too).
@@ -45,7 +50,7 @@ Trade history is in Telegram and in the Alpaca dashboard.
 ## Settings
 
 Render dashboard > trade-bot > **Environment**: `TELEGRAM_ADMINS` (who may send /start /pause /stop),
-`ADDON_MODE` (off / on / busy), `TELEGRAM_LEVEL` (INFO / WARNING), `TELEGRAM_HEARTBEAT_HOURS`, `TELEGRAM_TZ`,
+`ADDON_MODE` (daily bot only: off / on / busy), `TELEGRAM_LEVEL` (INFO / WARNING), `TELEGRAM_HEARTBEAT_HOURS`, `TELEGRAM_TZ`,
 `BOT_NAME`. Saving restarts the bot.
 
 If you keep the Web Service you already created (not the Blueprint), add this variable there by hand:

@@ -84,6 +84,9 @@ try {
         "--env", "ALPACA_API_KEY={{secret.tradebot-alpaca-key}}",
         "--env", "ALPACA_SECRET_KEY={{secret.tradebot-alpaca-secret}}",
         "--env", "ADDON_MODE=$mode",
+        "--env", "BOT=$(if ($vals['BOT']) { $vals['BOT'] } else { 'multi' })",
+        "--env", "MAX_EXPOSURE_PCT=$(if ($vals['MAX_EXPOSURE_PCT']) { $vals['MAX_EXPOSURE_PCT'] } else { '100' })",
+        "--env", "PARK_CASH=$(if ($vals['PARK_CASH']) { $vals['PARK_CASH'] } else { 'on' })",
         "--env", "BOT_NAME=Koyeb ($Region)",
         "--env", "BOT_DATA_DIR=/app/data")
     if ($useTg) {

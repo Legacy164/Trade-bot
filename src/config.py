@@ -83,3 +83,17 @@ ADDON_MAX_TOTAL = 0.50           # all add-on positions together: at most this s
 ADDON_BUSY_FILE = "ADDON_BUSY"
 ADDON_BUSY = {"rsi_level": 15, "exit": "sma5", "trend_filter": False, "alloc": 0.10, "max_total": 0.80}
 # The main legs are always decided first; add-on signals on the same day are taken lowest RSI(2) first.
+
+# ---- multi-strategy bot (multi_bot.py) ---------------------------------------------------------
+# Three strategies in one account (research/MULTI_STRATEGY.md): D = daily RSI(2) on SPY/QQQ, A = the 14-ETF add-on,
+# B = the 1-hour candle fade with smart exits (strategy/fade.py). Never opposite positions in one ETF.
+MULTI_FADE_SYMBOLS = ["SPY", "QQQ", "IWM", "DIA", "XLK", "XLF", "XLE", "EEM", "GLD", "TLT"]
+MULTI_WATCH_SYMBOLS = ["SLV", "USO"]     # fade signals followed on paper only, no orders (not proven yet)
+MULTI_FADE_ALLOC = 0.05                  # share of equity per 1-hour entry (up to 2 entries per ETF)
+MULTI_MAX_EXPOSURE = 1.00                # all open trades together, share of equity. 1.00 = no borrowing.
+                                         # Override with MAX_EXPOSURE_PCT (up to 190) in .env / on Render.
+MULTI_PARK_SYMBOL = "BOXX"               # idle money waits in this T-bill-like ETF (it pays no dividend, which
+MULTI_PARK_BUFFER = 0.05                 # matters: Alpaca paper accounts do not simulate dividends). PARK_CASH=off
+                                         # switches it off. The buffer stays in cash.
+MULTI_SIGNAL_MAX_AGE_MIN = 10            # a 1-hour signal older than this is not traded any more
+MULTI_WEAK_TRADES = 60                   # heads-up when a strategy's last 60 trades lose money on average

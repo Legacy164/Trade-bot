@@ -3,6 +3,10 @@
 Buys SPY and QQQ after short pullbacks (RSI(2)), plus an experimental add-on on 14 more stock ETFs. Paper
 trading only: the bot refuses live keys. Every log line can go to a Telegram channel.
 
+**Since 28 Dec 2026 the default is the multi-strategy bot** (`BOT=multi`): the RSI(2) strategies plus a 1-hour ETF
+strategy in one account. See [docs/MULTI_BOT.md](docs/MULTI_BOT.md) and, for the AI-vs-AI series, [docs/CONTEST.md](docs/CONTEST.md).
+`BOT=daily` runs the older bot described below.
+
 Run it in **one place only**: on Render or Koyeb (the cloud, runs without your PC) **or** in Docker on your PC.
 Two copies would trade the same account twice (the bot checks Alpaca before every order and refuses to send one
 another copy already sent, but that is only a safety net).
@@ -18,7 +22,10 @@ tradebot/
 ├── render.yaml          Render Blueprint: the bot as a Background Worker
 ├── requirements.txt
 ├── src/                 the bot
-│   ├── daily_bot.py         main program (SPY/QQQ + add-on)
+│   ├── run_bot.py           starts the bot chosen with BOT (multi or daily)
+│   ├── multi_bot.py         multi-strategy bot: Alpaca, candles, schedule
+│   ├── multi_engine.py      multi-strategy bot: decisions, sizes, orders, restarts
+│   ├── daily_bot.py         the older daily bot (SPY/QQQ + add-on)
 │   ├── config.py            strategy settings (the backtested numbers)
 │   ├── alpaca_keys.py       finds and checks the Alpaca keys (paper only)
 │   ├── telegram_log.py      sends every log line and trade to Telegram (retries if Telegram is unreachable)
@@ -26,7 +33,7 @@ tradebot/
 │   ├── tg_cards.py          the Telegram card layouts (start, orders, fills, warnings, errors)
 │   ├── envfile.py           reads .env
 │   ├── health.py            "ok" page on $PORT, only for hosts that require a port (web services)
-│   ├── strategy/            RSI(2) / MACD rules, and the sweep strategy code
+│   ├── strategy/            RSI(2) / MACD rules, the 1-hour fade (fade.py), and the sweep strategy code
 │   └── sweep/               the old sweep bot (switched off since 12 Dec 2026, kept for reference)
 ├── scripts/             double-click tools for Windows
 │   ├── make_env.bat         create / update .env (keys checked, never shown)
@@ -36,7 +43,8 @@ tradebot/
 │   └── addon_on.bat  addon_busy.bat  addon_off.bat         add-on switch (PC, when ADDON_MODE is empty)
 ├── tools/               put koyeb.exe here (Koyeb CLI)
 ├── data/                PC only: state, trade journal, logs (not uploaded)
-├── docs/                RENDER.md, KOYEB.md, LOCAL.md, STRATEGY_NOTES.md
+├── docs/                MULTI_BOT.md, CONTEST.md, RENDER.md, KOYEB.md, LOCAL.md, STRATEGY_NOTES.md
+├── research/            backtests and their write-ups (only in the main folder, not on GitHub)
 └── tests/               python -m pytest
 ```
 
@@ -51,7 +59,11 @@ tradebot/
 | `TELEGRAM_LEVEL` | `INFO` = every log line and every trade; `WARNING` = trades, warnings and errors |
 | `TELEGRAM_HEARTBEAT_HOURS` | `0` = a "still running" card every 30 minutes, `6` = every 6 hours, `off` = none |
 | `TELEGRAM_TZ` | time zone of the times on the cards (default `Asia/Kolkata`) |
-| `ADDON_MODE` | `off` / `on` / `busy` (empty on the PC = use the addon_*.bat switches) |
+| `BOT` | `multi` (default) or `daily` |
+| `MAX_EXPOSURE_PCT` | multi: all open trades together, % of the account (`100` = no borrowing, up to `190`) |
+| `PARK_CASH` | multi: `on` keeps idle money in BOXX, a T-bill-like ETF |
+| `CONTEST_START`, `CONTEST_EQUITY` | multi: start date and balance for the daily report |
+| `ADDON_MODE` | daily bot: `off` / `on` / `busy` (empty on the PC = use the addon_*.bat switches) |
 | `BOT_NAME` | shown in the first log line, so Telegram says where the bot runs |
 
 Strategy numbers are in `src/config.py`; change them only after re-testing.

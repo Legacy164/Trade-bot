@@ -8,4 +8,4 @@ COPY src/ src/
 ENV PYTHONUNBUFFERED=1 TZ=UTC BOT_DATA_DIR=/app/data
 RUN mkdir -p /app/data
 # No port: the bot only makes outgoing connections (Alpaca, Telegram), so it runs as a Koyeb "worker".
-CMD ["python", "src/daily_bot.py"]
+CMD ["python", "src/run_bot.py"]

@@ -17,7 +17,10 @@ Use this **or** Koyeb, never both at the same time.
 | `scripts\stop_bots.bat` | stops it cleanly (positions stay in Alpaca and are picked up on the next start) |
 | `scripts\addon_on.bat` / `addon_busy.bat` / `addon_off.bat` | the add-on switch, only when `ADDON_MODE` in `.env` is empty |
 
-The bot's state, trade journal and logs are in `data\` (`daily_state.json`, `daily_trades.csv`, `daily_bot.log`).
+The bot's state and logs are in `data\`: `multi_state.json` for the multi-strategy bot (`BOT=multi`, the
+default), `daily_state.json` and `daily_trades.csv` for the older one (`BOT=daily`), and `daily_bot.log` for both. For
+the multi-strategy bot the PC must stay awake during US market hours (7 pm / 8 pm to 1:30 am / 2:30 am Indian time) and at 4:35 am /
+5:35 am, when the daily strategies are decided. A server that is always on is the better place for it.
 
 ## Commands (in the tradebot folder)
 

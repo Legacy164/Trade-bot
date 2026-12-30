@@ -12,3 +12,7 @@ STOP
 STOP_DAILY
 *.tgz
 tools/*.exe
+
+# Research downloads (re-fetched by the research/fetch_*.py scripts)
+research/data/
+research/results/

@@ -494,12 +494,19 @@ class DailyEngine:
 
 
 # ------------------------------------------------------------------ brokers
+def with_timeout(client, seconds=20):
+    """alpaca-py waits for ever when a request gets no answer; then the whole bot would hang without a word."""
+    import functools
+    client._session.request = functools.partial(client._session.request, timeout=seconds)
+    return client
+
+
 class AlpacaDailyBroker:
     def __init__(self, key, secret):
         if C.PAPER_ONLY is not True:
             raise SystemExit("PAPER_ONLY must be True.")
         from alpaca.trading.client import TradingClient
-        self.c = TradingClient(key, secret, paper=True)
+        self.c = with_timeout(TradingClient(key, secret, paper=True))
         a = self.c.get_account()
         if not str(a.account_number).startswith("PA"):
             raise SystemExit(f"Account {a.account_number} does not look like a paper account. Stopping.")
@@ -632,8 +639,8 @@ class FakeDailyBroker:
 class AlpacaDailyData:
     def __init__(self, key, secret):
         from alpaca.data.historical import CryptoHistoricalDataClient, StockHistoricalDataClient
-        self.stock = StockHistoricalDataClient(key, secret)
-        self.crypto = CryptoHistoricalDataClient(key, secret)
+        self.stock = with_timeout(StockHistoricalDataClient(key, secret))
+        self.crypto = with_timeout(CryptoHistoricalDataClient(key, secret))
 
     def stock_daily(self, sym, now):
         from alpaca.data.enums import Adjustment, DataFeed
